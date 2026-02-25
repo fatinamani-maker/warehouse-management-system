@@ -85,7 +85,7 @@ const SettingsPage = () => {
               <div className="font-mono text-[11px] bg-card p-3 rounded border space-y-1">
                 <p># .env example</p>
                 <p>DATABASE_URL=postgresql://...</p>
-                <p>JWT_SECRET=••••••••••••••••</p>
+                <p>CLERK_SECRET_KEY=••••••••••••••••</p>
                 <p>CLERK_SECRET_KEY=••••••••••••••••</p>
                 <p>RFID_READER_AUTH=••••••••••••••••</p>
               </div>
@@ -101,3 +101,4 @@ const SettingsPage = () => {
     </AppLayout>);
 };
 export default SettingsPage;
+

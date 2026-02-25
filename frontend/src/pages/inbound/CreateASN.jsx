@@ -38,8 +38,11 @@ export default function CreateASN({ session, onCreated, onCancel }) {
 
     try {
       setSubmitting(true);
+      const selectedSupplier = typeof supplierId === "object" && supplierId !== null
+        ? supplierId
+        : { supplier_id: supplierId };
       const created = await createAsn(session, {
-        supplier_id: supplierId,
+        supplier_id: selectedSupplier.supplier_id,
         eta,
         lines_count: Number(linesCount),
         notes,

@@ -13,8 +13,11 @@ import {
 import { handleValidationResult } from "../middleware/validation.js";
 import { recordStatusTransitionAudit } from "../services/auditLog.js";
 import { canCancelDocument, canTransition } from "../services/rbac.js";
+import { verifyClerkJwt } from "../middlewares/auth.js";
 
 const router = express.Router();
+
+router.use(verifyClerkJwt);
 
 const ASN_LOCKED = ["closed", "cancelled"];
 const GRN_LOCKED = ["posted", "cancelled"];
@@ -170,6 +173,16 @@ router.get(
 );
 
 router.post("/asn", (req, res) => {
+  console.log("ASN SESSION DEBUG:", req.session);
+  console.log("ASN TENANT DEBUG:", req.tenant_id);
+  console.log("BODY CHECK:", req.body);   // ← TAMBAH NI
+
+  if (!req.session || !req.session.user_id) {
+    return res.status(401).json({ message: "Invalid session" });
+  }
+
+  const warehouseId = req.session?.warehouse_id || null;
+
   const supplierId = String(req.body?.supplier_id || "").trim();
   if (!supplierId) {
     return res.status(400).json({ message: "supplier_id is required" });
@@ -177,7 +190,7 @@ router.post("/asn", (req, res) => {
 
   const result = createAsn({
     tenantId: req.tenant_id,
-    warehouseId: req.session.warehouse_id,
+    warehouseId: warehouseId,
     userId: req.session.user_id,
     supplierId,
     eta: req.body?.eta,
@@ -447,3 +460,5 @@ router.post("/cancel", (req, res) => {
 });
 
 export default router;
+
+

@@ -37,16 +37,12 @@ function getLov(context, type) {
 
 function listUsers(context, { page, pageSize }) {
   return buildList("users", "USR", context.tenantId, page, pageSize, {
-    email: "demo.user@company.example",
-    roleId: context.roles[0] || "storemanager",
     status: "ACTIVE",
   });
 }
 
 function getUser(context, id) {
   return buildEntity("users", "USR", id, context.tenantId, {
-    email: "demo.user@company.example",
-    roleId: "storemanager",
     status: "ACTIVE",
   });
 }

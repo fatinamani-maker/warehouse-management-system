@@ -47,7 +47,7 @@ async function apiRequest(path, {
 }
 
 test("inbound ASN open filter excludes closed/cancelled", async () => {
-  const response = await apiRequest("/api/inbound/asn?status=open&page=1&pageSize=100");
+  const response = await apiRequest("/api/v1/inbound?status=open&page=1&pageSize=100");
 
   assert.equal(response.status, 200);
   assert.equal(Array.isArray(response.payload.items), true);

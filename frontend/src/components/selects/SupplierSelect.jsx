@@ -64,9 +64,9 @@ export default function SupplierSelect({
   }, [tenantId, userId, roleId, warehouseId]);
 
   const activeSuppliers = useMemo(
-    () => suppliers.filter((supplier) => supplier.is_active),
-    [suppliers],
-  );
+  () => suppliers.filter((supplier) => supplier.status === "active"),
+  [suppliers],
+);
 
   const statusOption = loading
     ? "Loading suppliers..."

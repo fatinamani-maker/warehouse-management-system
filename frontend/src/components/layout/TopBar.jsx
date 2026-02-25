@@ -1,17 +1,38 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { tenants } from "@/data/mockData";
 import { Search, Bell, User, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+
 export const TopBar = () => {
     const auth = useAuth();
     const [searchQuery, setSearchQuery] = useState("");
     const [showSession, setShowSession] = useState(false);
     const [showTenantConfirm, setShowTenantConfirm] = useState(null);
+    const [tenants, setTenants] = useState([]);
+    const [warehouses, setWarehouses] = useState([]);
+
+    // Load tenants and warehouses when tenant changes
+    useEffect(() => {
+        const loadData = async () => {
+            try {
+                const loadedTenants = await auth.getUserTenants();
+                setTenants(Array.isArray(loadedTenants) ? loadedTenants : []);
+
+                const loadedWarehouses = await auth.getUserWarehouses();
+                setWarehouses(Array.isArray(loadedWarehouses) ? loadedWarehouses : []);
+            } catch (err) {
+                console.error("Failed to load tenants/warehouses:", err);
+                setTenants([]);
+                setWarehouses([]);
+            }
+        };
+
+        loadData();
+    }, [auth.currentTenantId]);
     const handleTenantSwitch = (tenantId) => {
         setShowTenantConfirm(tenantId);
     };
@@ -34,7 +55,7 @@ export const TopBar = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="bg-popover z-50">
-              {auth.getUserTenants().map(t => (<DropdownMenuItem key={t.id} onClick={() => handleTenantSwitch(t.id)}>
+              {tenants.map(t => (<DropdownMenuItem key={t.id} onClick={() => handleTenantSwitch(t.id)}>
                   {t.name}
                   {t.id === auth.currentTenantId && <Badge variant="secondary" className="ml-2 text-[10px]">Current</Badge>}
                 </DropdownMenuItem>))}
@@ -50,7 +71,7 @@ export const TopBar = () => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent className="bg-popover z-50">
-                {auth.getUserWarehouses().map(w => (<DropdownMenuItem key={w.id} onClick={() => auth.selectWarehouse(w.id)}>
+                {warehouses.map(w => (<DropdownMenuItem key={w.id} onClick={() => auth.selectWarehouse(w.id)}>
                     {w.name} — {w.city}
                     {w.id === auth.currentWarehouseId && <Badge variant="secondary" className="ml-2 text-[10px]">Current</Badge>}
                   </DropdownMenuItem>))}
@@ -117,7 +138,7 @@ export const TopBar = () => {
         <DialogContent>
           <DialogHeader><DialogTitle>Switch Tenant?</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">Switching tenants will clear your current warehouse selection. Any unsaved changes will be lost.</p>
-          <p className="text-sm font-medium">Switch to: {tenants.find(t => t.id === showTenantConfirm)?.name}</p>
+          <p className="text-sm font-medium">Switch to: {tenants.find(t => t.id === showTenantConfirm)?.name || showTenantConfirm}</p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowTenantConfirm(null)}>Cancel</Button>
             <Button onClick={confirmTenantSwitch}>Confirm Switch</Button>

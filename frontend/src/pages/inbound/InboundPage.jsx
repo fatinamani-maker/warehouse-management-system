@@ -1,4 +1,5 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { CancellationConfirmModal } from "@/components/modals/CancellationConfirmModal";
@@ -12,10 +13,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { fetchInboundList } from "@/api/inboundApi";
 import {
   cancelInboundDocument,
-  fetchAsns,
-  fetchGrns,
   toSessionContext,
   transitionAsn,
   transitionGrn,
@@ -67,8 +67,6 @@ const grnStatusActions = {
 };
 
 const inboundTabs = new Set(["asn", "grn"]);
-const asnQueryStatuses = new Set(["open", "draft", "pending", "in_transit", "arrived", "closed", "cancelled"]);
-const grnQueryStatuses = new Set(["open", "draft", "receiving", "completed", "posted", "cancelled"]);
 const inboundStatusFilters = new Set([
   "open",
   "draft",
@@ -81,6 +79,8 @@ const inboundStatusFilters = new Set([
   "posted",
   "cancelled",
 ]);
+const asnUiStatuses = new Set(["draft", "pending", "in_transit", "arrived", "closed", "cancelled"]);
+const grnUiStatuses = new Set(["draft", "receiving", "completed", "posted", "cancelled"]);
 
 const transitionPermissions = {
   asn: {
@@ -162,6 +162,7 @@ function parseInboundQuery(search) {
 
 const InboundPage = () => {
   const auth = useAuth();
+  const { currentWarehouseId } = auth;
   const location = useLocation();
   const { toast } = useToast();
   const session = useMemo(() => toSessionContext(auth), [auth]);
@@ -169,7 +170,6 @@ const InboundPage = () => {
   const [activeTab, setActiveTab] = useState("asn");
   const [routeFilters, setRouteFilters] = useState({ status: "", date: "" });
 
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submittingKey, setSubmittingKey] = useState("");
   const [cancelling, setCancelling] = useState(false);
@@ -193,51 +193,98 @@ const InboundPage = () => {
     });
   }, [location.search]);
 
-  const loadInboundData = useCallback(async () => {
-    const requestSession = {
-      tenant_id: session.tenant_id,
-      user_id: session.user_id,
-      role_id: session.role_id,
-      warehouse_id: session.warehouse_id,
-    };
+  const {
+    data: inboundListResponse,
+    isLoading: isInboundLoading,
+    isFetching: isInboundFetching,
+    refetch: refetchInbound,
+    error: inboundQueryError,
+  } = useQuery({
+    queryKey: ["inbound-list", currentWarehouseId],
+    queryFn: () => fetchInboundList({ page: 1, pageSize: 200, warehouseId: currentWarehouseId }),
+    enabled: Boolean(currentWarehouseId),
+  });
 
-    if (!requestSession.tenant_id) {
+  const loading = isInboundLoading || isInboundFetching;
+
+  useEffect(() => {
+    if (inboundQueryError) {
+      setError(inboundQueryError.message || "Failed to load inbound data");
       return;
     }
 
-    try {
-      setLoading(true);
-      setError("");
-      const asnParams = {
-        status: asnQueryStatuses.has(routeFilters.status) ? routeFilters.status : undefined,
-        date: routeFilters.date || undefined,
-        page: 1,
-        pageSize: 200,
-      };
-      const grnParams = {
-        status: grnQueryStatuses.has(routeFilters.status) ? routeFilters.status : undefined,
-        date: routeFilters.date || undefined,
-        page: 1,
-        pageSize: 200,
-      };
-      const [asnRows, grnRows] = await Promise.all([
-        fetchAsns(requestSession, asnParams),
-        fetchGrns(requestSession, grnParams),
-      ]);
-      const asnItems = Array.isArray(asnRows) ? asnRows : Array.isArray(asnRows?.items) ? asnRows.items : [];
-      const grnItems = Array.isArray(grnRows) ? grnRows : Array.isArray(grnRows?.items) ? grnRows.items : [];
-      setAsns(asnItems);
-      setGrns(grnItems);
-    } catch (loadError) {
-      setError(loadError.message || "Failed to load inbound data");
-    } finally {
-      setLoading(false);
+    if (!inboundListResponse) {
+      return;
     }
-  }, [routeFilters.date, routeFilters.status, session.tenant_id, session.user_id, session.role_id, session.warehouse_id]);
 
-  useEffect(() => {
-    loadInboundData();
-  }, [loadInboundData]);
+    const rows = Array.isArray(inboundListResponse)
+      ? inboundListResponse
+      : Array.isArray(inboundListResponse?.items)
+        ? inboundListResponse.items
+        : Array.isArray(inboundListResponse?.data)
+          ? inboundListResponse.data
+          : [];
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const filteredRows = rows.filter((row) => {
+      const status = String(row?.status || "").toLowerCase();
+      const matchesStatus = routeFilters.status ? status === routeFilters.status : true;
+
+      if (!matchesStatus) {
+        return false;
+      }
+
+      if (routeFilters.date !== "today") {
+        return true;
+      }
+
+      if (!row?.created_at) {
+        return false;
+      }
+
+      const createdAt = new Date(row.created_at);
+      if (Number.isNaN(createdAt.getTime())) {
+        return false;
+      }
+
+      const createdDate = createdAt.toISOString().slice(0, 10);
+      return createdDate === todayIso;
+    });
+
+    const nextAsns = filteredRows.filter((row) => {
+      const explicitType = String(row?.document_type || row?.type || row?.doc_type || "").toLowerCase();
+      if (explicitType === "asn") {
+        return true;
+      }
+      if (explicitType === "grn") {
+        return false;
+      }
+      const status = String(row?.status || "").toLowerCase();
+      if (status && asnUiStatuses.has(status) && !grnUiStatuses.has(status)) {
+        return true;
+      }
+      return Boolean(row?.asn_id) && !Boolean(row?.grn_id);
+    });
+
+    const nextGrns = filteredRows.filter((row) => {
+      const explicitType = String(row?.document_type || row?.type || row?.doc_type || "").toLowerCase();
+      if (explicitType === "grn") {
+        return true;
+      }
+      if (explicitType === "asn") {
+        return false;
+      }
+      const status = String(row?.status || "").toLowerCase();
+      if (status && grnUiStatuses.has(status) && !asnUiStatuses.has(status)) {
+        return true;
+      }
+      return Boolean(row?.grn_id);
+    });
+
+    setAsns(nextAsns);
+    setGrns(nextGrns);
+    setError("");
+  }, [inboundListResponse, inboundQueryError, routeFilters.date, routeFilters.status]);
 
   const runAsnTransition = async (record, action) => {
     try {
@@ -309,7 +356,7 @@ const InboundPage = () => {
           setSelectedGrn((current) => (current?.grn_id === updated.grn_id ? updated : current));
         }
       } else {
-        await loadInboundData();
+        await refetchInbound();
       }
 
       toast({
@@ -453,7 +500,7 @@ const InboundPage = () => {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={loadInboundData}
+                  onClick={() => refetchInbound()}
                   disabled={loading || Boolean(submittingKey) || cancelling}
                 >
                   Refresh
@@ -513,7 +560,7 @@ const InboundPage = () => {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={loadInboundData}
+                  onClick={() => refetchInbound()}
                   disabled={loading || Boolean(submittingKey) || cancelling}
                 >
                   Refresh

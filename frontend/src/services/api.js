@@ -1,4 +1,4 @@
-﻿const API_BASE = "/api";
+import { apiFetch } from "@/lib/api";
 
 function toSessionContext(authState) {
   return {
@@ -6,7 +6,7 @@ function toSessionContext(authState) {
     warehouse_id: authState?.currentWarehouseId || null,
     user_id: authState?.currentUser?.id || null,
     role_id: authState?.currentUser?.role || null,
-    token: authState?.clerkToken || authState?.currentUser?.token || null,
+    getToken: authState?.getToken,
   };
 }
 
@@ -15,37 +15,23 @@ async function apiRequest(path, { method = "GET", body, session, signal } = {}) 
     throw new Error("Missing tenant context. Select a tenant before making API calls.");
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  return apiFetch(path, {
     method,
     headers: {
-      "Content-Type": "application/json",
-      "x-tenant-id": session.tenant_id,
-      "x-user-id": session.user_id || "",
-      "x-role-id": session.role_id || "readonly",
       "x-warehouse-id": session.warehouse_id || "",
       "x-client-source": "PORTAL",
-      ...(session.token ? { Authorization: `Bearer ${session.token}` } : {}),
     },
+    getToken: session?.getToken,
     credentials: "include",
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message = data?.message || `Request failed with status ${response.status}`;
-    throw new Error(message);
-  }
-
-  return data;
 }
 
-function fetchSuppliers(session) {
-  return apiRequest("/master/suppliers", { session });
+function fetchSuppliers(session, params = {}) {
+  return apiRequest(`/master/suppliers${toQueryString(params)}`, { session }).then((response) =>
+    Array.isArray(response?.items) ? response.items : response
+  );
 }
 
 function createSupplier(session, payload) {

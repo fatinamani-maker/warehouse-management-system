@@ -1310,36 +1310,99 @@ function getAsn(tenantId, asnId) {
 }
 
 function createAsn({ tenantId, warehouseId, userId, supplierId, eta, notes, linesCount }) {
-  const supplier = getSupplier(tenantId, supplierId);
-  if (!supplier) {
-    return { error: "Supplier not found" };
+  try {
+    // Validate required fields
+    if (!tenantId) {
+      return { error: "tenantId is required" };
+    }
+
+    if (!supplierId) {
+      return { error: "supplierId is required" };
+    }
+
+    if (!userId) {
+      return { error: "userId is required" };
+    }
+
+    // Safely get supplier
+    let supplier;
+    try {
+      supplier = getSupplier(tenantId, supplierId);
+    } catch (e) {
+      return { error: "Failed to fetch supplier" };
+    }
+
+    if (!supplier) {
+      return { error: "Supplier not found" };
+    }
+
+    if (!supplier.is_active) {
+      return { error: "Supplier is inactive" };
+    }
+
+    // Safely generate timestamp
+    let now;
+    try {
+      now = new Date().toISOString();
+    } catch (e) {
+      return { error: "Failed to generate timestamp" };
+    }
+
+    // Safely generate ASN ID
+    let asnId;
+    try {
+      asnId = nextPrefixedId("ASN");
+    } catch (e) {
+      return { error: "Failed to generate ASN ID" };
+    }
+
+    if (!asnId) {
+      return { error: "Failed to generate ASN ID" };
+    }
+
+    // Safely create ASN object
+    const asn = {
+      asn_id: asnId,
+      supplier_id: supplier.supplier_id || null,
+      supplier_name: supplier.supplier_name || "",
+      eta: eta || null,
+      status: "draft",
+      lines_count: Number(linesCount || 0),
+      notes: notes || "",
+      tenant_id: tenantId,
+      warehouse_id: warehouseId || null,
+      created_by: userId,
+      created_at: now,
+      updated_at: now,
+      cancellation_reason: null,
+      cancelled_by: null,
+      cancelled_at: null,
+    };
+
+    // Safely push to database
+    try {
+      if (!db || !db.asns || !Array.isArray(db.asns)) {
+        return { error: "Database not available" };
+      }
+      db.asns.push(asn);
+    } catch (e) {
+      return { error: "Failed to save ASN" };
+    }
+
+    // Safely clone and return
+    let clonedAsn;
+    try {
+      clonedAsn = clone(asn);
+    } catch (e) {
+      return { error: "Failed to process ASN response" };
+    }
+
+    return { data: clonedAsn };
+
+  } catch (error) {
+    // Final catch-all to never throw
+    return { error: "An unexpected error occurred while creating ASN" };
   }
-
-  if (!supplier.is_active) {
-    return { error: "Supplier is inactive" };
-  }
-
-  const now = new Date().toISOString();
-  const asn = {
-    asn_id: nextPrefixedId("ASN"),
-    supplier_id: supplier.supplier_id,
-    supplier_name: supplier.supplier_name,
-    eta: eta || now.slice(0, 10),
-    status: "draft",
-    lines_count: Number(linesCount || 0),
-    notes: notes || "",
-    tenant_id: tenantId,
-    warehouse_id: warehouseId || null,
-    created_by: userId,
-    created_at: now,
-    updated_at: now,
-    cancellation_reason: null,
-    cancelled_by: null,
-    cancelled_at: null,
-  };
-
-  db.asns.push(asn);
-  return { data: clone(asn) };
 }
 
 function listGrns(tenantId) {
